@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>San Valentín - Para Mi Amor</title>
+    <style>
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #fdf5e6;
+            font-family: 'Georgia', serif; color: #4a2c2a;
+        }
+        #canvas { display: block; position: absolute; top: 0; left: 0; }
+        #start-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 100; transition: opacity 0.5s; background-color: #fdf5e6; cursor: pointer;
+        }
+        .heart-wrapper { display: flex; align-items: center; gap: 40px; }
+        .heart-icon {
+            width: 60px; height: 60px; background: #d32f2f;
+            position: relative; transform: rotate(-45deg);
+            animation: pulse 1.5s infinite;
+        }
+        .heart-icon::before, .heart-icon::after {
+            content: ""; width: 60px; height: 60px; background: #d32f2f;
+            border-radius: 50%; position: absolute;
+        }
+        .heart-icon::before { top: -30px; left: 0; }
+        .heart-icon::after { top: 0; left: 30px; }
+        .san-valentin-text { font-size: 2.5rem; color: #d32f2f; font-weight: bold; border-bottom: 2px solid #d32f2f; }
+        @keyframes pulse {
+            0%, 100% { transform: rotate(-45deg) scale(1); }
+            50% { transform: rotate(-45deg) scale(1.1); }
+        }
+        #info-panel {
+            position: absolute; top: 50%; left: 5%; transform: translateY(-50%); 
+            width: 35%; z-index: 10; pointer-events: none;
+        }
+        h2 { font-size: 2.2rem; color: #b71c1c; margin-bottom: 15px; }
+        .quote { font-size: 1.3rem; line-height: 1.6; color: #5d4037; }
+        .history { font-style: italic; color: #8d6e63; font-size: 1.1rem; margin-top: 20px; }
+        #counter { display: flex; gap: 20px; margin-top: 30px; opacity: 0; transition: opacity 1s ease; }
+        .time-item { text-align: center; min-width: 65px; }
+        .time-val { display: block; font-size: 2rem; font-weight: bold; color: #d32f2f; }
+        .time-lab { font-size: 0.75rem; text-transform: uppercase; color: #8d6e63; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <audio id="musica" loop>
+        <source src="jose-jose.mp3" type="audio/mpeg">
+    </audio>
+
+    <div id="start-screen" onclick="startSequence()">
+        <div class="heart-wrapper">
+            <div class="heart-icon"></div>
+            <div class="san-valentin-text">San Valentín</div>
+        </div>
+        <p style="margin-top: 25px; color: #8d6e63; font-style: italic;">Haz clic para comenzar con música...</p>
+    </div>
+
+    <canvas id="canvas"></canvas>
+    
+    <div id="info-panel">
+        <h2 id="type-title"></h2>
+        <p class="quote" id="type-quote"></p>
+        <p class="history" id="type-history"></p>
+        <div id="counter">
+            <div class="time-item"><span id="d" class="time-val">0</span><span class="time-lab">Días</span></div>
+            <div class="time-item"><span id="h" class="time-val">00</span><span class="time-lab">Hrs</span></div>
+            <div class="time-item"><span id="m" class="time-val">00</span><span class="time-lab">Min</span></div>
+            <div class="time-item"><span id="s" class="time-val">00</span><span class="time-lab">Seg</span></div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const anniversary = new Date(2026, 0, 23, 22, 30, 0);
+        
+        let width, height, groundY;
+        let seed = { x: 0, y: 0, active: false, dropped: false, radius: 8 };
+        let treeStarted = false;
+        let branches = [], leaves = [], fallingLeaves = [];
+        const leafColors = ['#ff8aab', '#d32f2f', '#880e4f', '#ffc1e3'];
+
+        // Optimización: Hojas grandes y pre-dibujadas
+        const heartCanvases = leafColors.map(color => {
+            const c = document.createElement('canvas');
+            c.width = 30; c.height = 30;
+            const ctxt = c.getContext('2d');
+            ctxt.fillStyle = color;
+            ctxt.translate(15, 8);
+            ctxt.beginPath();
+            ctxt.moveTo(0, 0);
+            ctxt.bezierCurveTo(-8, -8, -15, 5, 0, 15);
+            ctxt.bezierCurveTo(15, 5, 8, -8, 0, 0);
+            ctxt.fill();
+            return c;
+        });
+
+        const textContent = {
+            title: "Para el amor de mi vida:",
+            quote: "Si pudiera regalarte una flor por cada momento feliz, todo el mundo sería un jardín.",
+            history: "mi corazón te empezó a pertenecer desde..."
+        };
+
+        function init() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+            groundY = height * 0.85;
+            seed.x = width * 0.75; 
+            seed.y = height / 2;
+        }
+
+        window.addEventListener('resize', init);
+        init();
+
+        function startSequence() {
+            // REPRODUCIR MÚSICA
+            const cancion = document.getElementById('musica');
+            cancion.play().catch(e => console.log("El audio requiere interacción previa o el archivo no existe."));
+
+            document.getElementById('start-screen').style.opacity = '0';
+            setTimeout(() => {
+                document.getElementById('start-screen').style.display = 'none';
+                seed.active = true;
+            }, 500);
+        }
+
+        async function typeWriter(text, elementId, speed = 40) {
+            const el = document.getElementById(elementId);
+            for (let i = 0; i < text.length; i++) {
+                el.innerHTML += text.charAt(i);
+                await new Promise(r => setTimeout(r, speed));
+            }
+        }
+
+        async function startTyping() {
+            await typeWriter(textContent.title, "type-title");
+            await typeWriter(textContent.quote, "type-quote");
+            await typeWriter(textContent.history, "type-history");
+            document.getElementById('counter').style.opacity = '1';
+        }
+
+        function createBranch(x, y, len, angle, width, depth) {
+            if (depth > 10) return;
+            const endX = x + len * Math.sin(angle * Math.PI / 180);
+            const endY = y - len * Math.cos(angle * Math.PI / 180);
+            branches.push({ x1: x, y1: y, x2: endX, y2: endY, w: width, progress: 0 });
+
+            if (depth > 4) {
+                for(let i=0; i<2; i++) { 
+                    leaves.push({ 
+                        x: endX + (Math.random() - 0.5) * 50, 
+                        y: endY + (Math.random() - 0.5) * 50, 
+                        imgIdx: Math.floor(Math.random() * heartCanvases.length)
+                    });
+                }
+            }
+            setTimeout(() => {
+                createBranch(endX, endY, len * 0.78, angle + 25 + Math.random()*15, width * 0.7, depth + 1);
+                createBranch(endX, endY, len * 0.78, angle - 25 - Math.random()*15, width * 0.7, depth + 1);
+            }, 150);
+        }
+
+        function spawnFallingLeaf() {
+            if (leaves.length === 0) return;
+            const source = leaves[Math.floor(Math.random() * leaves.length)];
+            fallingLeaves.push({
+                x: source.x, y: source.y,
+                imgIdx: source.imgIdx,
+                speedY: Math.random() * 2 + 1.5,
+                speedX: -(Math.random() * 1.5 + 0.5),
+                swing: Math.random() * 0.03,
+                angle: Math.random() * Math.PI * 2,
+                rotSpeed: Math.random() * 0.05
+            });
+        }
+
+        function update() {
+            ctx.clearRect(0, 0, width, height);
+
+            ctx.fillStyle = "#5d4037";
+            ctx.fillRect(0, groundY, width, 10);
+
+            if (seed.active && !seed.dropped) {
+                seed.y += 12;
+                ctx.beginPath();
+                ctx.arc(seed.x, seed.y, seed.radius, 0, Math.PI * 2);
+                ctx.fillStyle = "#d32f2f";
+                ctx.fill();
+                if (seed.y >= groundY - 5) {
+                    seed.dropped = true;
+                    treeStarted = true;
+                    createBranch(seed.x, groundY, height * 0.18, 0, 15, 0);
+                    setTimeout(startTyping, 1000);
+                }
+            }
+
+            if (treeStarted) {
+                ctx.strokeStyle = "#3e2723";
+                ctx.lineCap = "round";
+                for (let i = 0; i < branches.length; i++) {
+                    const b = branches[i];
+                    if (b.progress < 1) b.progress += 0.05;
+                    ctx.lineWidth = b.w;
+                    ctx.beginPath();
+                    ctx.moveTo(b.x1, b.y1);
+                    ctx.lineTo(b.x1 + (b.x2 - b.x1) * b.progress, b.y1 + (b.y2 - b.y1) * b.progress);
+                    ctx.stroke();
+                }
+
+                for (let i = 0; i < leaves.length; i++) {
+                    const l = leaves[i];
+                    ctx.drawImage(heartCanvases[l.imgIdx], l.x - 15, l.y - 15);
+                }
+
+                if (branches.length > 20 && Math.random() < 0.12) spawnFallingLeaf();
+
+                for (let i = fallingLeaves.length - 1; i >= 0; i--) {
+                    const fl = fallingLeaves[i];
+                    fl.y += fl.speedY;
+                    fl.x += fl.speedX + Math.sin(fl.y * fl.swing);
+                    fl.angle += fl.rotSpeed;
+
+                    ctx.save();
+                    ctx.translate(fl.x, fl.y);
+                    ctx.rotate(fl.angle);
+                    ctx.globalAlpha = 0.85;
+                    ctx.drawImage(heartCanvases[fl.imgIdx], -15, -15);
+                    ctx.restore();
+
+                    if (fl.y > height + 30 || fl.x < -30) {
+                        fallingLeaves.splice(i, 1);
+                    }
+                }
+            }
+            requestAnimationFrame(update);
+        }
+
+        function updateCounter() {
+            const now = new Date();
+            const diff = now - anniversary;
+            document.getElementById('d').innerText = Math.floor(diff / 86400000);
+            document.getElementById('h').innerText = Math.floor((diff / 3600000) % 24).toString().padStart(2,'0');
+            document.getElementById('m').innerText = Math.floor((diff / 60000) % 60).toString().padStart(2,'0');
+            document.getElementById('s').innerText = Math.floor((diff / 1000) % 60).toString().padStart(2,'0');
+        }
+
+        setInterval(updateCounter, 1000);
+        updateCounter();
+        update();
+    </script>
+</body>
+</html>
